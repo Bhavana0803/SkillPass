@@ -1,7 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { Router } from "express";
 import {
-  courseRuleInputSchema,
   createCourseInputSchema,
   type CourseRuleInput,
 } from "./course.schemas.js";
@@ -11,13 +10,6 @@ function isUniqueConstraintError(error: unknown): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError &&
     error.code === "P2002"
-  );
-}
-
-function isRuleVersionConflict(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.code === "P2002" || error.code === "P2034")
   );
 }
 
@@ -189,94 +181,6 @@ export function createCourseRouter(prisma: PrismaClient) {
 
     response.json(course.ruleVersions.map(ruleResponse));
   });
-
-  router.post(
-    "/:courseId/rules",
-    requireDemoRole("STATE_OFFICER"),
-    async (request, response) => {
-      const actorId = request.demoUser?.email;
-      if (!actorId) {
-        response.status(401).json({ error: "AUTHENTICATION_REQUIRED" });
-        return;
-      }
-
-      const courseId = pathId(request.params.courseId);
-      if (!courseId) {
-        response.status(400).json({ error: "INVALID_COURSE_ID" });
-        return;
-      }
-
-      const input = courseRuleInputSchema.safeParse(request.body);
-      if (!input.success) {
-        response.status(400).json({
-          error: "INVALID_INPUT",
-          details: validationDetails(input.error),
-        });
-        return;
-      }
-
-      try {
-        const rule = await prisma.$transaction(
-          async (transaction) => {
-            const course = await transaction.course.findUnique({
-              where: { id: courseId },
-              select: { id: true },
-            });
-            if (!course) {
-              return null;
-            }
-
-            const previous = await transaction.courseRuleVersion.findFirst({
-              where: { courseId: course.id },
-              orderBy: { version: "desc" },
-              select: { version: true },
-            });
-            const version = (previous?.version ?? 0) + 1;
-            const created = await transaction.courseRuleVersion.create({
-              data: {
-                courseId: course.id,
-                version,
-                ...ruleData(input.data),
-              },
-            });
-
-            await transaction.auditEvent.create({
-              data: {
-                aggregate: "COURSE",
-                aggregateId: course.id,
-                actorId,
-                action: "COURSE_RULE_VERSION_CREATED",
-                details: { version },
-              },
-            });
-
-            return created;
-          },
-          { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-        );
-
-        if (!rule) {
-          response.status(404).json({
-            error: "COURSE_NOT_FOUND",
-            message: "The requested course does not exist.",
-          });
-          return;
-        }
-
-        response.status(201).json(ruleResponse(rule));
-      } catch (error) {
-        if (isRuleVersionConflict(error)) {
-          response.status(409).json({
-            error: "RULE_VERSION_CONFLICT",
-            message: "A rule update conflicted with another update. Retry it.",
-          });
-          return;
-        }
-
-        throw error;
-      }
-    },
-  );
 
   return router;
 }

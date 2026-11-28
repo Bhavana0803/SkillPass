@@ -293,21 +293,6 @@ export function createCourse(input: {
   });
 }
 
-export function createRuleVersion(
-  courseId: string,
-  input: {
-    minimumAttendance: number;
-    minimumMarks: number;
-    minimumPracticalMark: number | null;
-  },
-): Promise<CourseRule> {
-  return request<CourseRule>(`/courses/${encodeURIComponent(courseId)}/rules`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-}
-
 export function importBatch(input: {
   courseId: string;
   centerId: string;

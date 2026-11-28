@@ -12,6 +12,7 @@ import {
   type BatchSummary,
   type DemoRole,
 } from "../../api";
+import { SuccessToast } from "../../components/SuccessToast";
 
 const panelClass =
   "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6";
@@ -44,6 +45,7 @@ export function ApprovalWorkspace({
   const [detail, setDetail] = useState<BatchDetail | null>(null);
   const [reason, setReason] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
   const [isLoadingQueue, setIsLoadingQueue] = useState(true);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -144,6 +146,7 @@ export function ApprovalWorkspace({
 
     setIsSaving(true);
     setErrorMessage("");
+    setSuccessMessage("");
     try {
       await decideBatch(detail.id, {
         stage: detail.status === "DISTRICT_REVIEW" ? "DISTRICT" : "STATE",
@@ -151,6 +154,19 @@ export function ApprovalWorkspace({
         ...(reason.trim() ? { reason: reason.trim() } : {}),
       });
       setReason("");
+      const stageName =
+        detail.status === "DISTRICT_REVIEW" ? "District" : "State";
+      if (decision === "APPROVE") {
+        setSuccessMessage(
+          stageName === "District"
+            ? "Batch approved at District review and sent to State review."
+            : "Batch approved at State review. Eligible certificates have been issued.",
+        );
+      } else if (decision === "REJECT") {
+        setSuccessMessage(`Batch rejected at ${stageName} review.`);
+      } else {
+        setSuccessMessage(`Changes requested at ${stageName} review.`);
+      }
       setReloadKey((current) => current + 1);
     } catch (error) {
       setErrorMessage(
@@ -174,11 +190,15 @@ export function ApprovalWorkspace({
 
     setRejectingCandidateId(candidateId);
     setErrorMessage("");
+    setSuccessMessage("");
     try {
       await rejectCandidate(detail.id, candidateId, {
         stage,
         reason: rejectionReason,
       });
+      setSuccessMessage(
+        `Candidate rejected at ${stage.toLowerCase()} review and returned to the Training Centre for correction.`,
+      );
       setReloadKey((current) => current + 1);
     } catch (error) {
       setErrorMessage(
@@ -201,8 +221,20 @@ export function ApprovalWorkspace({
 
     setApprovingCandidateId(candidateId);
     setErrorMessage("");
+    setSuccessMessage("");
     try {
-      await approveCandidateCorrection(detail.id, candidateId, stage);
+      const result = await approveCandidateCorrection(
+        detail.id,
+        candidateId,
+        stage,
+      );
+      setSuccessMessage(
+        result.certificateNo
+          ? "Corrected candidate approved at State review. A certificate has been issued."
+          : stage === "DISTRICT"
+            ? "Corrected candidate approved at District review and sent to State review."
+            : "Corrected candidate approved at State review.",
+      );
       setReloadKey((current) => current + 1);
     } catch (error) {
       setErrorMessage(
@@ -217,6 +249,7 @@ export function ApprovalWorkspace({
 
   return (
     <div className="space-y-6">
+      <SuccessToast message={successMessage} setMessage={setSuccessMessage} />
       <section>
         <h2 className="text-2xl font-semibold tracking-tight text-slate-950">
           Batch review and approvals

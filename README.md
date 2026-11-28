@@ -5,7 +5,7 @@ SkillPass is a certificate issuance and verification platform for the Navodaya S
 ## Implemented: course rules and batch qualification
 
 - Create courses and configure a first set of attendance, marks, and optional practical-mark thresholds.
-- Add immutable rule versions; batch imports use the current rule version and retain that version on the batch.
+- Create each course with its initial qualifying rules. Those rules are retained with every batch that uses them; creating additional rule versions is not supported.
 - Upload CSV files for a training centre. Every row must pass validation before a batch is created. Duplicate candidate name and mobile-number pairs within the same CSV are rejected, with name matching case- and whitespace-insensitively and phone numbers normalized to digits. Qualification failures are reported per candidate; invalid CSVs create neither a batch nor a stored file.
 - Accepted files are stored privately in `backend/storage/uploads` under a server-generated name. They are not served by the frontend or API. Docker Compose mounts the same folder into the backend container.
 - Download the CSV header template from the workflow. Required columns are `fullName`, `phone`, `attendance`, and `marks`; `practicalMark` is optional unless the course rule requires it. CSV only is supported in this slice.
@@ -65,8 +65,7 @@ The Prisma model includes immutable rule versions, batches, candidates, individu
 - `GET /api/v1/auth/me` — return the current demo user.
 - `POST /api/v1/auth/logout` — revoke the current demo session.
 - `POST /api/v1/courses` — create a course and its initial rule version (`STATE_OFFICER` bearer session).
-- `GET /api/v1/courses/:courseId/rules` — list immutable rule versions.
-- `POST /api/v1/courses/:courseId/rules` — create a new rule version (`STATE_OFFICER`).
+- `GET /api/v1/courses/:courseId/rules` — read the course's existing immutable rule history.
 - `POST /api/v1/batches/import` — multipart upload using `courseId`, `centerId`, and a `file` CSV field (`TRAINING_CENTRE`).
 - `GET /api/v1/batches` — list batches and their review status.
 - `GET /api/v1/batches/:batchId` — read candidate qualification details and approval history.
@@ -83,7 +82,7 @@ CSV uploads are limited to 10 MB. The uploaded file is saved only after the CSV 
 
 The batch approval state flow is `DRAFT` → `DISTRICT_REVIEW` → `STATE_REVIEW` → `APPROVED`. A batch rejection moves to `REJECTED`; a batch change request moves to `NEEDS_CHANGES`. Individual candidate corrections have a separate path: `REJECTED` → Training Centre correction → `DISTRICT_REVIEW` → `STATE_REVIEW` → `APPROVED`. Every rejection and correction submission remains auditable. Whole-batch correction and resubmission after a batch-level change request are not included.
 
-In the demo, the State Officer can create courses/rules and review State-stage approvals; the Training Centre can read the shared catalogue, select a course, and upload candidate results. Existing centre IDs from previous batches are suggested; for a centre's first upload, enter its centre ID. Training Centres can submit drafts, and District Officers decide district-stage reviews. Role-specific screens and API authorization use the demo session but are not production identity management.
+In the demo, the State Officer can create courses with initial qualifying rules and review State-stage approvals; the Training Centre can read the shared catalogue, select a course, and upload candidate results. Additional rule versions cannot be created. Existing centre IDs from previous batches are suggested; for a centre's first upload, enter its centre ID. Training Centres can submit drafts, and District Officers decide district-stage reviews. Role-specific screens and API authorization use the demo session but are not production identity management.
 
 ## Frontend structure and styling
 

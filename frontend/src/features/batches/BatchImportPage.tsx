@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from "react";
 import {
   ApiRequestError,
   createCourse,
-  createRuleVersion,
   listCandidateCorrections,
   importBatch,
   listBatches,
@@ -16,6 +15,7 @@ import {
   type Course,
   type DemoRole,
 } from "../../api";
+import { SuccessToast } from "../../components/SuccessToast";
 
 type CourseFormValues = {
   name: string;
@@ -67,6 +67,7 @@ export function BatchImportPage({
   const [result, setResult] = useState<BatchImportResult | null>(null);
   const [rowErrors, setRowErrors] = useState<BatchRowError[]>([]);
   const [errorMessage, setErrorMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSavingCourse, setIsSavingCourse] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
@@ -185,6 +186,7 @@ export function BatchImportPage({
     event.preventDefault();
     setIsSavingCourse(true);
     setErrorMessage("");
+    setSuccessMessage("");
     try {
       const course = await createCourse({
         name: courseForm.name,
@@ -193,29 +195,12 @@ export function BatchImportPage({
       });
       await refreshCourses(course.id);
       setCourseForm(emptyCourseForm);
+      setSuccessMessage(
+        `Course "${course.name}" was created with its initial qualifying rules.`,
+      );
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : "Could not create the course.",
-      );
-    } finally {
-      setIsSavingCourse(false);
-    }
-  }
-
-  async function handleSaveRule(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedCourse) {
-      return;
-    }
-
-    setIsSavingCourse(true);
-    setErrorMessage("");
-    try {
-      await createRuleVersion(selectedCourse.id, ruleInput(courseForm));
-      await refreshCourses(selectedCourse.id);
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : "Could not save course rules.",
       );
     } finally {
       setIsSavingCourse(false);
@@ -230,15 +215,19 @@ export function BatchImportPage({
 
     setIsImporting(true);
     setErrorMessage("");
+    setSuccessMessage("");
     setRowErrors([]);
     setResult(null);
     try {
-      setResult(
-        await importBatch({
-          courseId: selectedCourse.id,
-          centerId,
-          file,
-        }),
+      const importedBatch = await importBatch({
+        courseId: selectedCourse.id,
+        centerId,
+        file,
+      });
+      setResult(importedBatch);
+      const candidateCount = importedBatch.summary.total;
+      setSuccessMessage(
+        `CSV validated and saved. A draft batch with ${candidateCount} candidate${candidateCount === 1 ? "" : "s"} was created.`,
       );
     } catch (error) {
       if (error instanceof ApiRequestError) {
@@ -261,6 +250,7 @@ export function BatchImportPage({
 
     setIsSubmitting(true);
     setErrorMessage("");
+    setSuccessMessage("");
     try {
       const submitted = await submitBatch(result.batch.id);
       setResult((current) =>
@@ -271,6 +261,7 @@ export function BatchImportPage({
             }
           : null,
       );
+      setSuccessMessage("Batch submitted for District review.");
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : "Could not submit the batch.",
@@ -286,6 +277,7 @@ export function BatchImportPage({
   ) {
     setSavingCorrectionId(correction.candidate.id);
     setErrorMessage("");
+    setSuccessMessage("");
     try {
       await submitCandidateCorrection(
         correction.batch.id,
@@ -294,6 +286,9 @@ export function BatchImportPage({
       );
       setCorrections((current) =>
         current.filter((item) => item.candidate.id !== correction.candidate.id),
+      );
+      setSuccessMessage(
+        "Candidate correction submitted and sent to District review.",
       );
     } catch (error) {
       setErrorMessage(
@@ -316,6 +311,7 @@ export function BatchImportPage({
 
   return (
     <div className="space-y-6">
+      <SuccessToast message={successMessage} setMessage={setSuccessMessage} />
       <section>
         <h2 className="text-2xl font-semibold tracking-tight text-slate-950">
           {role === "STATE_OFFICER"
@@ -350,7 +346,7 @@ export function BatchImportPage({
             </h3>
             <p className="mt-1 text-sm text-slate-600">
               {role === "STATE_OFFICER"
-                ? "Only the State Officer demo role can create courses or qualifying rules."
+                ? "Only the State Officer demo role can create courses with their initial qualifying rules."
                 : "Courses and current rule versions are shared from the State Officer catalogue."}
             </p>
           </div>
@@ -397,24 +393,6 @@ export function BatchImportPage({
               </div>
             )}
 
-            {role === "STATE_OFFICER" && <details className="mt-5 border-t border-slate-100 pt-4">
-              <summary className="w-fit cursor-pointer text-sm font-semibold text-teal-800">
-                Create a new rule version
-              </summary>
-              <p className="my-3 text-sm leading-5 text-slate-600">
-                Existing versions remain unchanged. The new version applies to
-                future batch imports.
-              </p>
-              <form className="grid gap-4" onSubmit={handleSaveRule}>
-                <RuleFields values={courseForm} onChange={updateCourseForm} />
-                <button
-                  className={`${primaryButtonClass} border border-teal-200 bg-white text-teal-800 hover:bg-teal-50`}
-                  disabled={isSavingCourse}
-                >
-                  {isSavingCourse ? "Saving…" : "Save new rule version"}
-                </button>
-              </form>
-            </details>}
           </>
         )}
 
