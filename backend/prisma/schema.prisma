@@ -1,0 +1,176 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum BatchStatus {
+  DRAFT
+  SUBMITTED
+  DISTRICT_REVIEW
+  STATE_REVIEW
+  APPROVED
+  REJECTED
+  NEEDS_CHANGES
+}
+
+enum ApprovalDecision {
+  APPROVE
+  REJECT
+  REQUEST_CHANGES
+}
+
+enum CertificateStatus {
+  VALID
+  CANCELLED
+  REPLACED
+}
+
+enum CandidateCorrectionStatus {
+  NOT_REQUIRED
+  REJECTED
+  DISTRICT_REVIEW
+  STATE_REVIEW
+  APPROVED
+}
+
+model Course {
+  id           String              @id @default(cuid())
+  name         String
+  code         String              @unique
+  ruleVersions CourseRuleVersion[]
+  batches      TrainingBatch[]
+  certificates Certificate[]
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+}
+
+model CourseRuleVersion {
+  id                   String          @id @default(cuid())
+  courseId             String
+  version              Int
+  minimumAttendance    Decimal         @db.Decimal(5, 2)
+  minimumMarks         Int
+  minimumPracticalMark Int?
+  effectiveAt          DateTime        @default(now())
+  course               Course          @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  batches              TrainingBatch[]
+  createdAt            DateTime        @default(now())
+
+  @@unique([courseId, version])
+  @@index([courseId, effectiveAt])
+}
+
+model TrainingBatch {
+  id                  String               @id @default(cuid())
+  courseId            String
+  ruleVersionId       String
+  centerId            String
+  status              BatchStatus          @default(DRAFT)
+  sourceFileName      String?
+  sourceFilePath      String?
+  course              Course               @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  ruleVersion         CourseRuleVersion    @relation(fields: [ruleVersionId], references: [id], onDelete: Restrict)
+  candidates          Candidate[]
+  candidateRejections CandidateRejection[]
+  approvals           Approval[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  @@index([centerId, status])
+}
+
+model Candidate {
+  id                   String              @id @default(cuid())
+  batchId              String
+  fullName             String
+  phone                String
+  phoneNormalized      String
+  attendance           Decimal             @db.Decimal(5, 2)
+  marks                Int
+  practicalMark        Int?
+  qualified            Boolean             @default(false)
+  qualificationReasons Json                @default("[]")
+  correctionStatus     CandidateCorrectionStatus @default(NOT_REQUIRED)
+  batch                TrainingBatch       @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  certificates         Certificate[]
+  rejections           CandidateRejection[]
+  createdAt            DateTime            @default(now())
+
+  @@index([batchId])
+  @@index([phoneNormalized])
+}
+
+model CandidateRejection {
+  id          String        @id @default(cuid())
+  candidateId String
+  batchId     String
+  actorId     String
+  stage       String
+  reason      String
+  candidate   Candidate     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  batch       TrainingBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  createdAt   DateTime      @default(now())
+  resolvedAt  DateTime?
+
+  @@index([candidateId, resolvedAt])
+  @@index([batchId, stage, createdAt])
+}
+
+model Approval {
+  id        String           @id @default(cuid())
+  batchId   String
+  actorId   String
+  stage     String
+  decision  ApprovalDecision
+  reason    String?
+  batch     TrainingBatch    @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  createdAt DateTime         @default(now())
+
+  @@index([batchId, stage, createdAt])
+}
+
+model Certificate {
+  id            String            @id @default(cuid())
+  certificateNo String            @unique
+  candidateId   String
+  courseId      String
+  status        CertificateStatus @default(VALID)
+  replacedById  String?           @unique
+  candidate     Candidate         @relation(fields: [candidateId], references: [id], onDelete: Restrict)
+  course        Course            @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  replacedBy    Certificate?      @relation("CertificateReplacement", fields: [replacedById], references: [id], onDelete: Restrict)
+  replaces      Certificate?      @relation("CertificateReplacement")
+  issuedAt      DateTime          @default(now())
+  createdAt     DateTime          @default(now())
+
+  @@index([candidateId, courseId, status])
+  @@index([status, certificateNo])
+}
+
+model AuditEvent {
+  id          String   @id @default(cuid())
+  aggregate   String
+  aggregateId String
+  actorId     String?
+  action      String
+  details     Json
+  occurredAt  DateTime @default(now())
+
+  @@index([aggregate, aggregateId, occurredAt])
+}
+
+model OutboxEvent {
+  id            String    @id @default(cuid())
+  eventType     String
+  aggregateType String
+  aggregateId   String
+  payload       Json
+  occurredAt    DateTime  @default(now())
+  publishedAt   DateTime?
+
+  @@index([publishedAt, occurredAt])
+}
